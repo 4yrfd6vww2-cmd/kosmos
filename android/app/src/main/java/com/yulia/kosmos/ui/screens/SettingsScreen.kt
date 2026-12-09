@@ -1,0 +1,178 @@
+package com.yulia.kosmos.ui.screens
+
+import android.content.pm.PackageManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.yulia.kosmos.ui.theme.cosmosThemes
+import com.yulia.kosmos.util.Prefs
+
+private data class InstalledApp(val label: String, val packageName: String)
+
+@Composable
+fun SettingsScreen(
+    prefs: Prefs,
+    onThemeChanged: (Int) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var iconSize by remember { mutableFloatStateOf(prefs.iconSizeDp.toFloat()) }
+    var themeIndex by remember { mutableStateOf(prefs.themeIndex) }
+    var hiddenApps by remember { mutableStateOf(prefs.hiddenApps()) }
+    var apiKey by remember { mutableStateOf(prefs.apiKey.orEmpty()) }
+    var mockMode by remember { mutableStateOf(prefs.mockMode) }
+
+    val apps = remember {
+        val pm = context.packageManager
+        pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
+            .map { InstalledApp(it.loadLabel(pm).toString(), it.packageName) }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Настройки Космоса") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .padding(padding)
+                .padding(horizontal = 20.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(vertical = 16.dp)
+        ) {
+            item {
+                SectionTitle("API-ключ DeepSeek")
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = {
+                        apiKey = it
+                        prefs.apiKey = it
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("sk-...") },
+                    singleLine = true
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = mockMode, onCheckedChange = {
+                        mockMode = it
+                        prefs.mockMode = it
+                    })
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (mockMode) "Тестовый режим (без реальных запросов)"
+                        else "Боевой режим — используется реальный DeepSeek"
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+
+            item {
+                SectionTitle("Размер иконки")
+                Slider(
+                    value = iconSize,
+                    onValueChange = {
+                        iconSize = it
+                        prefs.iconSizeDp = it.toInt()
+                    },
+                    valueRange = 40f..88f,
+                )
+                Text("${iconSize.toInt()} dp", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(24.dp))
+            }
+
+            item {
+                SectionTitle("Тема")
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    cosmosThemes.forEachIndexed { index, theme ->
+                        val selected = index == themeIndex
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .size(44.dp)
+                                .then(
+                                    if (selected) Modifier.border(
+                                        androidx.compose.foundation.BorderStroke(2.dp, Color.White),
+                                        shape = androidx.compose.foundation.shape.CircleShape
+                                    ) else Modifier
+                                )
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(theme.colorStart), Color(theme.colorEnd))
+                                    )
+                                )
+                                .clickable {
+                                    themeIndex = index
+                                    prefs.themeIndex = index
+                                    onThemeChanged(index)
+                                }
+                        )
+                    }
+                }
+                Text(
+                    cosmosThemes.getOrNull(themeIndex)?.name.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+
+            item {
+                SectionTitle("Скрыть иконку в приложениях")
+                Text(
+                    "Где отмечено — плавающая иконка не показывается. Чат всё равно " +
+                        "доступен из самого Космоса.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
+            items(apps) { app ->
+                val hidden = hiddenApps.contains(app.packageName)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(app.label, modifier = Modifier.weight(1f))
+                    Checkbox(
+                        checked = hidden,
+                        onCheckedChange = { checked ->
+                            prefs.setAppHidden(app.packageName, checked)
+                            hiddenApps = prefs.hiddenApps()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(8.dp))
+}

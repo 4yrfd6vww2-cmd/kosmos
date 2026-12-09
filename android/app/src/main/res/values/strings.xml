@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Космос</string>
+    <string name="accessibility_service_description">Позволяет Космосу открывать приложения, нажимать на элементы экрана и вводить текст по твоей команде.</string>
+</resources>
