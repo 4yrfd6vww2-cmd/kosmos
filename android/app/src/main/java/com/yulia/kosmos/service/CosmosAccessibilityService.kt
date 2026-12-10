@@ -69,6 +69,36 @@ class CosmosAccessibilityService : AccessibilityService() {
         return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    /** The app-agnostic controls below are what let kosmoc drive *any* app,
+     *  not just the ones with a named flow in ActionExecutor: go back, go
+     *  home, or scroll whatever list/feed is currently on screen. */
+    fun pressBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    fun pressHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+
+    fun scrollForward(): Boolean = scrollFirstScrollable(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+
+    fun scrollBackward(): Boolean = scrollFirstScrollable(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+
+    private fun scrollFirstScrollable(action: Int): Boolean {
+        for (window in windows) {
+            val root = window.root ?: continue
+            val scrollable = findScrollableNode(root) ?: continue
+            if (scrollable.performAction(action)) return true
+        }
+        return false
+    }
+
+    private fun findScrollableNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isScrollable) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findScrollableNode(child)
+            if (found != null) return found
+        }
+        return null
+    }
+
     private fun findNodeByText(node: AccessibilityNodeInfo, text: String): AccessibilityNodeInfo? {
         val nodeText = node.text?.toString().orEmpty()
         val nodeDesc = node.contentDescription?.toString().orEmpty()

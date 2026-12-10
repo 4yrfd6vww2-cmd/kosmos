@@ -35,13 +35,52 @@ object ActionExecutor {
     fun execute(context: Context, prefs: Prefs, originalCommand: String, actionLine: String) {
         val line = actionLine.lowercase()
         when {
+            // Named, multi-step flows stay first and as-is — they're more
+            // reliable than the generic path below for the things she uses
+            // most (sending a Telegram message is more than one tap).
             "telegram" in line || "телеграм" in line -> handleTelegram(context, prefs, originalCommand, line)
             "google" in line || "гугл" in line -> handleGoogleSearch(context, originalCommand)
             "youtube" in line || "ютуб" in line -> handleYoutube(context, originalCommand)
             "настрой" in line -> openSettings(context)
-            "отправ" in line || "нажима" in line -> {
-                // A generic "send"/"click" step with no app named yet this
-                // line — try the send/confirm button on whatever's open.
+
+            // App-agnostic controls — these are what let kosmoc work inside
+            // any app, not just the ones above: tap something on screen by
+            // its visible text, type into whatever's focused, go back/home,
+            // or scroll. The model is told (system prompt) to quote the
+            // exact on-screen text with « » or " " so extraction is exact
+            // rather than a guess.
+            "назад" in line || "вернись" in line -> {
+                val service = CosmosAccessibilityService.instance
+                if (service?.pressBack() != true && prefs.rootModeEnabled) {
+                    RootShellExecutor.pressKeyEvent(KeyEvent.KEYCODE_BACK)
+                }
+            }
+            "домой" in line || "главный экран" in line -> {
+                CosmosAccessibilityService.instance?.pressHome()
+            }
+            "прокрути вниз" in line || "пролистай вниз" in line || "листни вниз" in line -> {
+                CosmosAccessibilityService.instance?.scrollForward()
+            }
+            "прокрути вверх" in line || "пролистай вверх" in line || "листни вверх" in line -> {
+                CosmosAccessibilityService.instance?.scrollBackward()
+            }
+            "нажми" in line || "нажата" in line || "тапни" in line || "выбери" in line -> {
+                val target = extractTarget(line, listOf("нажми", "нажата", "тапни", "выбери"))
+                if (target != null) {
+                    val clicked = CosmosAccessibilityService.instance?.clickNodeWithText(target) == true
+                    if (!clicked) Log.d(TAG, "Не нашёл на экране элемент: $target")
+                }
+            }
+            "введи" in line || "напечатай" in line || "впиши" in line -> {
+                val target = extractTarget(line, listOf("введи", "напечатай", "впиши"))
+                if (target != null) {
+                    val typed = CosmosAccessibilityService.instance?.typeIntoFocusedField(target) == true
+                    if (!typed && prefs.rootModeEnabled) RootShellExecutor.typeText(target)
+                }
+            }
+            "отправ" in line -> {
+                // A generic "send" step with no app named yet this line —
+                // try the send/confirm button on whatever's open.
                 clickAnyOf(listOf("Отправить", "Send", "ОК", "OK"))
             }
             "открой" in line || "открыва" in line || "запусти" in line -> {
@@ -53,6 +92,22 @@ object ActionExecutor {
             }
             else -> Log.d(TAG, "Нет обработчика для шага: $actionLine")
         }
+    }
+
+    /** Pulls the exact target text out of a step like '> нажми «Профиль»' —
+     *  prefers quoted text (« » or " "), falls back to whatever follows the
+     *  matched verb when the model didn't quote it. */
+    private fun extractTarget(line: String, verbs: List<String>): String? {
+        Regex("[\"«]([^\"»]{1,120})[\"»]").find(line)?.let {
+            return it.groupValues[1].trim().takeIf { t -> t.isNotBlank() }
+        }
+        for (verb in verbs) {
+            val idx = line.indexOf(verb)
+            if (idx < 0) continue
+            val rest = line.substring(idx + verb.length).trim(' ', ':', '"', '«', '»')
+            if (rest.isNotBlank()) return rest
+        }
+        return null
     }
 
     private fun openSettings(context: Context) {
