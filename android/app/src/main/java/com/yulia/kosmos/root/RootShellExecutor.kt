@@ -25,6 +25,23 @@ import java.io.DataOutputStream
  */
 object RootShellExecutor {
 
+    /** Actually tries to get a root shell and run `id` in it, rather than
+     *  just trusting that a `su` binary exists on the device (that only
+     *  means the device *can* be rooted, not that *this app* has been
+     *  granted access — the root manager, e.g. Magisk/KernelSU/APatch,
+     *  still has to show its own grant prompt and the user has to tap
+     *  "Allow" there). Blocking — call off the main thread. */
+    fun hasRootAccess(): Boolean {
+        return try {
+            val process = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText()
+            val exited = process.waitFor()
+            exited == 0 && output.contains("uid=0")
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** Runs [command] as root. Returns true if `su` accepted it (exit code 0). */
     fun run(command: String): Boolean = runAll(listOf(command))
 

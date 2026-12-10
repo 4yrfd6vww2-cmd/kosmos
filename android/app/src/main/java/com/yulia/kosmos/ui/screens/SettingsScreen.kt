@@ -18,9 +18,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.yulia.kosmos.root.RootShellExecutor
 import com.yulia.kosmos.ui.theme.cosmosThemes
 import com.yulia.kosmos.util.Prefs
 import com.yulia.kosmos.util.RootUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class InstalledApp(val label: String, val packageName: String)
 
@@ -40,7 +44,25 @@ fun SettingsScreen(
     var provider by remember { mutableStateOf(prefs.provider) }
     var mockMode by remember { mutableStateOf(prefs.mockMode) }
     var rootMode by remember { mutableStateOf(prefs.rootModeEnabled) }
+    // isDeviceRooted() only checks that an `su` binary exists on the device —
+    // that's not the same as this app actually being granted root. rootGranted
+    // tracks the real, checked answer: null = not checked yet / checking now,
+    // true/false = what `su -c id` actually returned.
     val isRooted = remember { RootUtils.isDeviceRooted() }
+    var rootGranted by remember { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun verifyRootAccess() {
+        rootGranted = null
+        scope.launch {
+            val granted = withContext(Dispatchers.IO) { RootShellExecutor.hasRootAccess() }
+            rootGranted = granted
+        }
+    }
+
+    LaunchedEffect(isRooted, rootMode) {
+        if (isRooted && rootMode) verifyRootAccess()
+    }
 
     val apps = remember {
         val pm = context.packageManager
@@ -147,11 +169,33 @@ fun SettingsScreen(
                         Switch(checked = rootMode, onCheckedChange = {
                             rootMode = it
                             prefs.rootModeEnabled = it
+                            if (it) verifyRootAccess() else rootGranted = null
                         })
                         Spacer(Modifier.width(8.dp))
                         Text(if (rootMode) "Включён" else "Выключен")
                     }
                     Spacer(Modifier.height(4.dp))
+                    // The switch above only toggles the app's own preference.
+                    // This line is the one that reflects whether su actually
+                    // granted access — these are two different things, which
+                    // is exactly what was confusing before this check existed.
+                    if (rootMode) {
+                        val (statusText, statusColor) = when (rootGranted) {
+                            null -> "Проверяю доступ root…" to MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                            true -> "Доступ root подтверждён (su ответил)" to Color(0xFF4CAF50)
+                            false -> "Root НЕ выдан: su не ответил или доступ отклонён — открой " +
+                                "менеджер root (Magisk / KernelSU / APatch) и разреши доступ для kosmoc, " +
+                                "затем нажми ещё раз" to MaterialTheme.colorScheme.error
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(statusText, style = MaterialTheme.typography.bodySmall, color = statusColor)
+                            if (rootGranted == false) {
+                                Spacer(Modifier.width(8.dp))
+                                TextButton(onClick = { verifyRootAccess() }) { Text("Проверить снова") }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
                     Text(
                         "Добавляет ввод через shell (нажатия, текст, запуск приложений) " +
                             "для случаев, где обычные Специальные возможности не срабатывают. " +
