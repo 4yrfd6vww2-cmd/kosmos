@@ -196,11 +196,12 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ChatScreen(onBack: () -> Unit) {
-        // The same bubble component, forced open — this is the "chat stays
-        // reachable from inside the app" entry point she asked for, using the
-        // identical animated state machine as the floating icon and voice path.
-        LaunchedEffect(Unit) { CosmosController.requestOpen() }
-        val state by CosmosController.state.collectAsStateWithLifecycle()
+        // "Открыть чат" from inside the app should land straight on the chat
+        // view, ready to type — no listening step first. The listening
+        // animation stays reserved for the voice-wake path in
+        // FloatingOverlayService; requestOpen()'s brief LISTENING->CHAT
+        // delay was never meant for this entry point, just borrowed from it.
+        LaunchedEffect(Unit) { CosmosController.state.value = BubbleState.CHAT }
         val messages by CosmosController.messages.collectAsStateWithLifecycle()
         val theme = cosmosThemes.getOrElse(prefs.themeIndex) { cosmosThemes[0] }
 
@@ -212,7 +213,7 @@ class MainActivity : ComponentActivity() {
                 contentAlignment = Alignment.Center
             ) {
                 CosmosBubble(
-                    state = if (state == BubbleState.COLLAPSED) BubbleState.LISTENING else state,
+                    state = BubbleState.CHAT,
                     iconSizeDp = prefs.iconSizeDp,
                     themeStart = Color(theme.colorStart),
                     themeEnd = Color(theme.colorEnd),
