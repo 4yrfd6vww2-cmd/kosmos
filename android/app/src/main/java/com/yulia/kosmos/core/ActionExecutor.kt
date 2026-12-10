@@ -38,7 +38,7 @@ object ActionExecutor {
             // Named, multi-step flows stay first and as-is — they're more
             // reliable than the generic path below for the things she uses
             // most (sending a Telegram message is more than one tap).
-            "telegram" in line || "телеграм" in line -> handleTelegram(context, prefs, originalCommand, line)
+            "telegram" in line || "телеграм" in line -> handleTelegram(context, prefs, line)
             "google" in line || "гугл" in line -> handleGoogleSearch(context, originalCommand, line)
             "youtube" in line || "ютуб" in line -> handleYoutube(context, originalCommand, line)
             "настрой" in line -> openSettings(context)
@@ -67,14 +67,23 @@ object ActionExecutor {
             "нажми" in line || "нажата" in line || "тапни" in line || "выбери" in line -> {
                 val target = extractTarget(line, listOf("нажми", "нажата", "тапни", "выбери"))
                 if (target != null) {
-                    val clicked = CosmosAccessibilityService.instance?.clickNodeWithText(target) == true
+                    // Retried, not a single attempt — this is also how
+                    // "find the Telegram chat named X" now works (see
+                    // handleTelegram), and the app it's clicking inside may
+                    // have just been opened a step earlier and still be
+                    // rendering.
+                    val clicked = retryUntil(5, 400) {
+                        CosmosAccessibilityService.instance?.clickNodeWithText(target) == true
+                    }
                     if (!clicked) Log.d(TAG, "Не нашёл на экране элемент: $target")
                 }
             }
             "введи" in line || "напечатай" in line || "впиши" in line -> {
                 val target = extractTarget(line, listOf("введи", "напечатай", "впиши"))
                 if (target != null) {
-                    val typed = CosmosAccessibilityService.instance?.typeIntoFocusedField(target) == true
+                    val typed = retryUntil(5, 400) {
+                        CosmosAccessibilityService.instance?.typeIntoFocusedField(target) == true
+                    }
                     if (!typed && prefs.rootModeEnabled) RootShellExecutor.typeText(target)
                 }
             }
@@ -139,30 +148,20 @@ object ActionExecutor {
         }.start()
     }
 
-    private fun handleTelegram(context: Context, prefs: Prefs, originalCommand: String, line: String) {
-        when {
-            "открыва" in line -> openApp(context, prefs, TELEGRAM_PACKAGE)
-            "нахожу" in line || "чат" in line -> {
-                extractRecipient(originalCommand)?.let { name ->
-                    // Telegram's own cold start can easily take longer than
-                    // the fixed pause between steps, especially right after
-                    // "открываю Telegram" — retry for a couple of seconds
-                    // instead of searching the chat list exactly once before
-                    // it's even rendered.
-                    retryUntil(5, 400) { CosmosAccessibilityService.instance?.clickNodeWithText(name) == true }
-                }
-            }
-            "отправля" in line || "сообщение" in line -> {
-                extractMessage(originalCommand)?.let { message ->
-                    val typed = retryUntil(5, 400) {
-                        CosmosAccessibilityService.instance?.typeIntoFocusedField(message) == true
-                    }
-                    if (!typed && prefs.rootModeEnabled) RootShellExecutor.typeText(message)
-                    val sent = clickAnyOf(listOf("Отправить", "Send"))
-                    if (!sent && prefs.rootModeEnabled) RootShellExecutor.pressKeyEvent(KeyEvent.KEYCODE_ENTER)
-                }
-            }
-        }
+    /** Only handles launching the app. Finding the chat, typing the message
+     *  and tapping send used to be separate "нахожу чат"/"отправляю
+     *  сообщение" steps here — but [execute]'s own dispatch only ever routes
+     *  a line into this function when that SAME line contains the word
+     *  "Telegram"/"телеграм", and those follow-up steps never did (a line
+     *  like "нахожу чат «Дима»" doesn't mention Telegram at all). So those
+     *  branches were dead code from day one: every step after the first was
+     *  silently falling through to [execute]'s `else` and doing nothing,
+     *  regardless of the colon/quoting issues fixed elsewhere. The real fix
+     *  is routing those steps through the universal "нажми «X»" / "введи
+     *  «X»" handlers below, which dispatch correctly because they don't
+     *  need any app name in the line — see the updated system prompt. */
+    private fun handleTelegram(context: Context, prefs: Prefs, line: String) {
+        if ("открыва" in line) openApp(context, prefs, TELEGRAM_PACKAGE)
     }
 
     /** Retries a no-root action a few times with a short pause between
@@ -237,18 +236,6 @@ object ActionExecutor {
     private fun clickAnyOf(labels: List<String>): Boolean {
         val service = CosmosAccessibilityService.instance ?: return false
         return labels.any { service.clickNodeWithText(it) }
-    }
-
-    /** "Напиши Диме: во сколько придёшь?" -> "Диме". Best-effort only. */
-    private fun extractRecipient(command: String): String? {
-        val afterVerb = Regex("(?i)напиши\\s+(.+?)[:,]").find(command)?.groupValues?.get(1)
-        return afterVerb?.trim()?.takeIf { it.isNotBlank() }
-    }
-
-    /** "Напиши Диме: во сколько придёшь?" -> "во сколько придёшь?". */
-    private fun extractMessage(command: String): String? {
-        val idx = command.indexOfFirst { it == ':' }
-        return if (idx >= 0) command.substring(idx + 1).trim().takeIf { it.isNotBlank() } else null
     }
 
     /** "найди в Google информацию о..." -> "информацию о...". Falls back to
