@@ -144,18 +144,39 @@ object ActionExecutor {
             "открыва" in line -> openApp(context, prefs, TELEGRAM_PACKAGE)
             "нахожу" in line || "чат" in line -> {
                 extractRecipient(originalCommand)?.let { name ->
-                    CosmosAccessibilityService.instance?.clickNodeWithText(name)
+                    // Telegram's own cold start can easily take longer than
+                    // the fixed pause between steps, especially right after
+                    // "открываю Telegram" — retry for a couple of seconds
+                    // instead of searching the chat list exactly once before
+                    // it's even rendered.
+                    retryUntil(5, 400) { CosmosAccessibilityService.instance?.clickNodeWithText(name) == true }
                 }
             }
             "отправля" in line || "сообщение" in line -> {
                 extractMessage(originalCommand)?.let { message ->
-                    val typed = CosmosAccessibilityService.instance?.typeIntoFocusedField(message) == true
+                    val typed = retryUntil(5, 400) {
+                        CosmosAccessibilityService.instance?.typeIntoFocusedField(message) == true
+                    }
                     if (!typed && prefs.rootModeEnabled) RootShellExecutor.typeText(message)
                     val sent = clickAnyOf(listOf("Отправить", "Send"))
                     if (!sent && prefs.rootModeEnabled) RootShellExecutor.pressKeyEvent(KeyEvent.KEYCODE_ENTER)
                 }
             }
         }
+    }
+
+    /** Retries a no-root action a few times with a short pause between
+     *  attempts — covers the gap between "the app/chat was just opened" and
+     *  "the app has actually finished rendering it", which a single fixed
+     *  delay elsewhere can't reliably bridge on a slower device. Blocking
+     *  (Thread.sleep) is fine here: every caller already runs off the main
+     *  thread (see CosmosController.send()). */
+    private fun retryUntil(attempts: Int, delayMs: Long, action: () -> Boolean): Boolean {
+        repeat(attempts) { i ->
+            if (action()) return true
+            if (i < attempts - 1) Thread.sleep(delayMs)
+        }
+        return false
     }
 
     private fun handleGoogleSearch(context: Context, originalCommand: String, actionLine: String) {

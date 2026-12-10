@@ -81,16 +81,23 @@ object CosmosController {
             currentClient().send(command).fold(
                 onSuccess = { response ->
                     messages.value = messages.value + response.lines
-                    response.lines.filter { it.isAction }.forEach { line ->
-                        // Off the main thread: ActionExecutor's accessibility
-                        // steps (clicking/scrolling by on-screen text) walk
-                        // the node tree of whatever app is now in front —
-                        // Google's results page, say — and that can be large
-                        // enough to take seconds. Running that search on
-                        // Main (as it did before) is exactly what an ANR
-                        // like "kosmoc не отвечает" looks like.
+                    val actionLines = response.lines.filter { it.isAction }
+                    if (actionLines.isNotEmpty()) {
+                        // One background coroutine running the steps IN
+                        // ORDER, not one coroutine per line — launching them
+                        // independently (as a previous fix for ANRs did) let
+                        // them race/interleave, e.g. "ищу чат" and "печатаю
+                        // сообщение" firing before "открываю Telegram" had
+                        // actually finished opening the app, so neither the
+                        // chat nor the message field was there yet to find.
+                        // A short delay between steps gives the just-opened
+                        // app/chat time to actually render before the next
+                        // accessibility search runs against it.
                         launch(Dispatchers.Default) {
-                            runCatching { ActionExecutor.execute(appContext, prefs, command, line.text) }
+                            for (line in actionLines) {
+                                runCatching { ActionExecutor.execute(appContext, prefs, command, line.text) }
+                                kotlinx.coroutines.delay(700)
+                            }
                         }
                     }
                 },
