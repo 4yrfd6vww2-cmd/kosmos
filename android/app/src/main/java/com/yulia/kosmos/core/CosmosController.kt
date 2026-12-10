@@ -1,8 +1,10 @@
 package com.yulia.kosmos.core
 
 import android.content.Context
+import com.yulia.kosmos.net.AiClient
 import com.yulia.kosmos.net.CosmosLine
 import com.yulia.kosmos.net.DeepSeekClient
+import com.yulia.kosmos.net.GigaChatClient
 import com.yulia.kosmos.ui.bubble.BubbleState
 import com.yulia.kosmos.util.Prefs
 import kotlinx.coroutines.CoroutineScope
@@ -25,8 +27,14 @@ object CosmosController {
 
     private lateinit var appContext: Context
     private lateinit var prefs: Prefs
-    private lateinit var client: DeepSeekClient
+    private lateinit var deepSeekClient: DeepSeekClient
+    private lateinit var gigaChatClient: GigaChatClient
     private var initialized = false
+
+    /** Picked fresh on every send so a Settings change (switching provider,
+     *  pasting a key) takes effect on the very next message. */
+    private fun currentClient(): AiClient =
+        if (prefs.provider == Prefs.PROVIDER_GIGACHAT) gigaChatClient else deepSeekClient
 
     val state: MutableStateFlow<BubbleState> = MutableStateFlow(BubbleState.COLLAPSED)
     val messages: MutableStateFlow<List<CosmosLine>> = MutableStateFlow(emptyList())
@@ -36,7 +44,8 @@ object CosmosController {
         if (initialized) return
         appContext = context.applicationContext
         prefs = Prefs(appContext)
-        client = DeepSeekClient(prefs)
+        deepSeekClient = DeepSeekClient(prefs)
+        gigaChatClient = GigaChatClient(prefs)
         initialized = true
     }
 
@@ -69,7 +78,7 @@ object CosmosController {
         if (!initialized) return
         messages.value = messages.value + CosmosLine(command, isAction = false)
         scope.launch {
-            client.send(command).fold(
+            currentClient().send(command).fold(
                 onSuccess = { response ->
                     messages.value = messages.value + response.lines
                     response.lines.filter { it.isAction }.forEach { line ->

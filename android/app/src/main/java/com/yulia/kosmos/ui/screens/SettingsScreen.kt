@@ -36,6 +36,8 @@ fun SettingsScreen(
     var themeIndex by remember { mutableStateOf(prefs.themeIndex) }
     var hiddenApps by remember { mutableStateOf(prefs.hiddenApps()) }
     var apiKey by remember { mutableStateOf(prefs.apiKey.orEmpty()) }
+    var gigaChatKey by remember { mutableStateOf(prefs.gigaChatAuthKey.orEmpty()) }
+    var provider by remember { mutableStateOf(prefs.provider) }
     var mockMode by remember { mutableStateOf(prefs.mockMode) }
     var rootMode by remember { mutableStateOf(prefs.rootModeEnabled) }
     val isRooted = remember { RootUtils.isDeviceRooted() }
@@ -68,17 +70,61 @@ fun SettingsScreen(
             contentPadding = PaddingValues(vertical = 16.dp)
         ) {
             item {
-                SectionTitle("API-ключ DeepSeek")
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = {
-                        apiKey = it
-                        prefs.apiKey = it
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("sk-...") },
-                    singleLine = true
-                )
+                SectionTitle("Провайдер ИИ")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = provider == Prefs.PROVIDER_DEEPSEEK,
+                        onClick = {
+                            provider = Prefs.PROVIDER_DEEPSEEK
+                            prefs.provider = Prefs.PROVIDER_DEEPSEEK
+                        },
+                        label = { Text("DeepSeek") }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(
+                        selected = provider == Prefs.PROVIDER_GIGACHAT,
+                        onClick = {
+                            provider = Prefs.PROVIDER_GIGACHAT
+                            prefs.provider = Prefs.PROVIDER_GIGACHAT
+                        },
+                        label = { Text("GigaChat (бесплатно)") }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+
+                if (provider == Prefs.PROVIDER_GIGACHAT) {
+                    OutlinedTextField(
+                        value = gigaChatKey,
+                        onValueChange = {
+                            gigaChatKey = it
+                            prefs.gigaChatAuthKey = it
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Ключ авторизации (base64) из кабинета Sber") },
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "developers.sber.ru → GigaChat API → создать проект → " +
+                            "\"Сгенерировать новый Client Secret\" → скопировать строку " +
+                            "\"Авторизационные данные\" целиком и вставить сюда. Бесплатно " +
+                            "для физлиц по умолчанию (scope GIGACHAT_API_PERS).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = {
+                            apiKey = it
+                            prefs.apiKey = it
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("sk-...") },
+                        singleLine = true
+                    )
+                }
+
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = mockMode, onCheckedChange = {
@@ -88,7 +134,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (mockMode) "Тестовый режим (без реальных запросов)"
-                        else "Боевой режим — используется реальный DeepSeek"
+                        else "Боевой режим — используется реальный ответ"
                     )
                 }
                 Spacer(Modifier.height(24.dp))
