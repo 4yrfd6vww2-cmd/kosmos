@@ -76,9 +76,10 @@ class MainActivity : ComponentActivity() {
         val notifPermission = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) {}
+        var micGranted by remember { mutableStateOf(hasMicPermission()) }
         val audioPermission = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
-        ) {}
+        ) { granted -> micGranted = granted }
 
         var overlayGranted by remember { mutableStateOf(hasOverlayPermission()) }
         var accessibilityGranted by remember { mutableStateOf(hasAccessibilityPermission()) }
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             overlayGranted = hasOverlayPermission()
             accessibilityGranted = hasAccessibilityPermission()
+            micGranted = hasMicPermission()
         }
 
         Scaffold { padding ->
@@ -127,7 +129,13 @@ class MainActivity : ComponentActivity() {
                 }
                 PermissionRow(
                     label = "Микрофон (голос «kosmoc, сюда»)",
-                    granted = true // best-effort display; runtime result drives the real grant
+                    // This used to always show granted=true regardless of
+                    // the actual runtime permission state — so if it was
+                    // never really granted, the app looked fine here while
+                    // every voice listener silently failed on every attempt.
+                    // That's the most likely reason it seemed "completely
+                    // deaf" rather than just inaccurate.
+                    granted = micGranted
                 ) {
                     audioPermission.launch(android.Manifest.permission.RECORD_AUDIO)
                 }
@@ -184,6 +192,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun hasMicPermission(): Boolean =
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(this)
 
