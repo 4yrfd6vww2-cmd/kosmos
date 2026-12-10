@@ -52,21 +52,30 @@ class CommandListener(private val context: Context) {
     }
 
     private fun startListening() {
+        if (finished) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             // Same reasoning as WakeWordListener: force ru-RU rather than
             // trust the device's default locale to actually be Russian.
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            // Push past Android's default ~1-2s "didn't hear anything, stop"
-            // cutoff so a few seconds of silence while she's thinking doesn't
-            // kill the listening window early; the 15s hard cap above still
-            // applies on top of this.
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000)
+            // Deliberately NOT setting EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_*
+            // / MINIMUM_LENGTH here anymore — those extras are inconsistently
+            // honored outside stock Pixel firmware, and on her ROM they most
+            // likely made every single attempt error out almost instantly,
+            // so the 15s window just looked like listening while actually
+            // bailing out in a tight loop before she could get a word in.
+            // Instead this restarts on every error/empty result, same proven
+            // loop WakeWordListener already uses successfully, until it
+            // actually hears something or the outer 15s budget runs out.
         }
         runCatching { recognizer?.startListening(intent) }
+    }
+
+    private fun restartIfTimeRemains() {
+        if (finished) return
+        recognizer?.cancel()
+        startListening()
     }
 
     private fun finish(text: String?, onResult: (String?) -> Unit) {
@@ -89,7 +98,7 @@ class CommandListener(private val context: Context) {
             // No match / timeout with nothing said yet — if we still have
             // time left in the 15s window, keep listening instead of
             // bailing out on the very first silence gap.
-            if (!finished) startListening()
+            restartIfTimeRemains()
         }
 
         override fun onResults(results: Bundle?) {
@@ -98,8 +107,8 @@ class CommandListener(private val context: Context) {
                 ?.firstOrNull()
             if (!text.isNullOrBlank()) {
                 finish(text, onResult)
-            } else if (!finished) {
-                startListening()
+            } else {
+                restartIfTimeRemains()
             }
         }
 
