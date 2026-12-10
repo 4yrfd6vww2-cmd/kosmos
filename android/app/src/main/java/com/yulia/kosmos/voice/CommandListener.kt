@@ -8,7 +8,6 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import java.util.Locale
 
 /**
  * Captures the actual command after "kosmoc, сюда" (or a tap) was heard/seen.
@@ -55,7 +54,9 @@ class CommandListener(private val context: Context) {
     private fun startListening() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            // Same reasoning as WakeWordListener: force ru-RU rather than
+            // trust the device's default locale to actually be Russian.
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // Push past Android's default ~1-2s "didn't hear anything, stop"
             // cutoff so a few seconds of silence while she's thinking doesn't

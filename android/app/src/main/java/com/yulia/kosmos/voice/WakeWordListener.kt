@@ -53,7 +53,11 @@ class WakeWordListener(
         if (!running) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            // Hardcoded Russian rather than Locale.getDefault(): she always
+            // speaks Russian, and if the device/system locale isn't exactly
+            // ru-RU the recognizer can silently fall back to a worse model —
+            // one likely contributor to it "not hearing" her.
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         }
         try {

@@ -39,7 +39,7 @@ object ActionExecutor {
             // reliable than the generic path below for the things she uses
             // most (sending a Telegram message is more than one tap).
             "telegram" in line || "телеграм" in line -> handleTelegram(context, prefs, originalCommand, line)
-            "google" in line || "гугл" in line -> handleGoogleSearch(context, originalCommand)
+            "google" in line || "гугл" in line -> handleGoogleSearch(context, originalCommand, line)
             "youtube" in line || "ютуб" in line -> handleYoutube(context, originalCommand)
             "настрой" in line -> openSettings(context)
 
@@ -158,8 +158,20 @@ object ActionExecutor {
         }
     }
 
-    private fun handleGoogleSearch(context: Context, originalCommand: String) {
-        val query = extractSearchQuery(originalCommand) ?: return
+    private fun handleGoogleSearch(context: Context, originalCommand: String, actionLine: String) {
+        // Prefer exactly what the model said to search for (quoted text, or
+        // text after "запрос:") over re-parsing the raw command — before
+        // this, any phrasing that didn't literally start with "найди" fell
+        // straight through to pasting her ENTIRE spoken sentence as the
+        // query, verbs and all ("откройгугл и напиши в него фото котики").
+        val raw = extractTarget(actionLine, listOf("запрос", "ищу", "найди"))
+            ?: extractSearchQuery(originalCommand)
+            ?: return
+        // Whichever source it came from may still carry the command verbs
+        // around the actual query (the mock responses and a raw fallback
+        // both can) — strip those before they end up typed into the Google
+        // search box verbatim.
+        val query = stripLeadInVerbs(raw)
         val url = "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8")
         context.startActivity(
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -200,9 +212,37 @@ object ActionExecutor {
         return if (idx >= 0) command.substring(idx + 1).trim().takeIf { it.isNotBlank() } else null
     }
 
-    /** "найди в Google информацию о..." -> "информацию о...". */
+    /** "найди в Google информацию о..." -> "информацию о...". Falls back to
+     *  the whole command when nothing matches — [stripLeadInVerbs] cleans
+     *  that fallback up afterward rather than leaving it to be typed as-is. */
     private fun extractSearchQuery(command: String): String? {
         val match = Regex("(?i)найди\\s+(?:в\\s+(?:google|гугл(?:е)?)\\s+)?(.+)").find(command)
         return match?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: command
+    }
+
+    /** Strips command phrasing like "открой гугл и напиши в него" / "найди"
+     *  off the front of a would-be search query, repeatedly (order of the
+     *  lead-in phrases can vary), so what's left is just the actual thing
+     *  she wants searched. Falls back to the original text untouched if
+     *  stripping would leave nothing. */
+    private fun stripLeadInVerbs(text: String): String {
+        val leadIn = listOf(
+            Regex("(?i)^\\s*открой\\s+(?:google|гугл(?:е)?)\\s*(?:и)?\\s*"),
+            Regex("(?i)^\\s*(?:в\\s+)?(?:google|гугл(?:е)?)\\s*(?:и)?\\s*"),
+            Regex("(?i)^\\s*(?:напиши|набери|введи|найди|ищу|погугли|загугли)\\s+(?:в\\s+(?:него|нём)\\s*)?")
+        )
+        var t = text
+        var changed = true
+        while (changed) {
+            changed = false
+            for (r in leadIn) {
+                val replaced = r.replace(t, "")
+                if (replaced != t) {
+                    t = replaced
+                    changed = true
+                }
+            }
+        }
+        return t.trim().ifBlank { text.trim() }
     }
 }
