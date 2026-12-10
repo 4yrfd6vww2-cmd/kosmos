@@ -82,7 +82,16 @@ object CosmosController {
                 onSuccess = { response ->
                     messages.value = messages.value + response.lines
                     response.lines.filter { it.isAction }.forEach { line ->
-                        runCatching { ActionExecutor.execute(appContext, prefs, command, line.text) }
+                        // Off the main thread: ActionExecutor's accessibility
+                        // steps (clicking/scrolling by on-screen text) walk
+                        // the node tree of whatever app is now in front —
+                        // Google's results page, say — and that can be large
+                        // enough to take seconds. Running that search on
+                        // Main (as it did before) is exactly what an ANR
+                        // like "kosmoc не отвечает" looks like.
+                        launch(Dispatchers.Default) {
+                            runCatching { ActionExecutor.execute(appContext, prefs, command, line.text) }
+                        }
                     }
                 },
                 onFailure = { e ->
