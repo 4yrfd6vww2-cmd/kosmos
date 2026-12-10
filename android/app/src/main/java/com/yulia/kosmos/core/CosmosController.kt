@@ -23,6 +23,7 @@ object CosmosController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    private lateinit var appContext: Context
     private lateinit var prefs: Prefs
     private lateinit var client: DeepSeekClient
     private var initialized = false
@@ -33,7 +34,8 @@ object CosmosController {
 
     fun init(context: Context) {
         if (initialized) return
-        prefs = Prefs(context.applicationContext)
+        appContext = context.applicationContext
+        prefs = Prefs(appContext)
         client = DeepSeekClient(prefs)
         initialized = true
     }
@@ -68,10 +70,15 @@ object CosmosController {
         messages.value = messages.value + CosmosLine(command, isAction = false)
         scope.launch {
             client.send(command).fold(
-                onSuccess = { response -> messages.value = messages.value + response.lines },
+                onSuccess = { response ->
+                    messages.value = messages.value + response.lines
+                    response.lines.filter { it.isAction }.forEach { line ->
+                        runCatching { ActionExecutor.execute(appContext, prefs, command, line.text) }
+                    }
+                },
                 onFailure = { e ->
                     messages.value = messages.value + CosmosLine(
-                        "Ошибка связи с Космосом: ${e.message ?: "неизвестная ошибка"}",
+                        "Ошибка связи с kosmoc: ${e.message ?: "неизвестная ошибка"}",
                         isAction = false
                     )
                 }

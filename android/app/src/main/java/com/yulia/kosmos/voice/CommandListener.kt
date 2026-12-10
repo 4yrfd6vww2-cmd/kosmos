@@ -1,0 +1,108 @@
+package com.yulia.kosmos.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import java.util.Locale
+
+/**
+ * Captures the actual command after "kosmoc, сюда" (or a tap) was heard/seen.
+ * Unlike [WakeWordListener], this keeps the mic open and genuinely waits —
+ * up to [TOTAL_TIMEOUT_MS] (15s) — instead of giving up after the ~1-2s
+ * silence window Android's recognizer uses by default, which is what made
+ * the listening screen flash and disappear before she could say anything.
+ */
+class CommandListener(private val context: Context) {
+
+    companion object {
+        private const val TOTAL_TIMEOUT_MS = 15_000L
+    }
+
+    private var recognizer: SpeechRecognizer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var timeoutRunnable: Runnable? = null
+    private var finished = false
+
+    /** [onResult] is called exactly once, with the recognized text or null
+     *  if nothing usable was heard within the 15-second window. */
+    fun listen(onResult: (String?) -> Unit) {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            onResult(null)
+            return
+        }
+        finished = false
+        recognizer = SpeechRecognizer.createSpeechRecognizer(context).also {
+            it.setRecognitionListener(makeListener(onResult))
+        }
+        startListening()
+
+        timeoutRunnable = Runnable { finish(null, onResult) }
+        handler.postDelayed(timeoutRunnable!!, TOTAL_TIMEOUT_MS)
+    }
+
+    fun cancel() {
+        timeoutRunnable?.let { handler.removeCallbacks(it) }
+        finished = true
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun startListening() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // Push past Android's default ~1-2s "didn't hear anything, stop"
+            // cutoff so a few seconds of silence while she's thinking doesn't
+            // kill the listening window early; the 15s hard cap above still
+            // applies on top of this.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000)
+        }
+        runCatching { recognizer?.startListening(intent) }
+    }
+
+    private fun finish(text: String?, onResult: (String?) -> Unit) {
+        if (finished) return
+        finished = true
+        timeoutRunnable?.let { handler.removeCallbacks(it) }
+        recognizer?.destroy()
+        recognizer = null
+        onResult(text?.takeIf { it.isNotBlank() })
+    }
+
+    private fun makeListener(onResult: (String?) -> Unit) = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onEndOfSpeech() {}
+
+        override fun onError(error: Int) {
+            // No match / timeout with nothing said yet — if we still have
+            // time left in the 15s window, keep listening instead of
+            // bailing out on the very first silence gap.
+            if (!finished) startListening()
+        }
+
+        override fun onResults(results: Bundle?) {
+            val text = results
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull()
+            if (!text.isNullOrBlank()) {
+                finish(text, onResult)
+            } else if (!finished) {
+                startListening()
+            }
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
+}

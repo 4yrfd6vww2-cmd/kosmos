@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
@@ -28,7 +29,9 @@ import com.yulia.kosmos.ui.bubble.CosmosBubble
 import com.yulia.kosmos.ui.theme.KosmosTheme
 import com.yulia.kosmos.ui.theme.cosmosThemes
 import com.yulia.kosmos.util.Prefs
+import com.yulia.kosmos.voice.CommandListener
 import com.yulia.kosmos.voice.WakeWordListener
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val CHANNEL_ID = "kosmos_overlay"
@@ -48,6 +51,7 @@ class FloatingOverlayService : LifecycleService() {
     private var overlayView: ComposeView? = null
     private var params: WindowManager.LayoutParams? = null
     private var wakeWordListener: WakeWordListener? = null
+    private var commandListener: CommandListener? = null
     private lateinit var viewOwner: OverlayViewModelAndStateOwner
 
     override fun onCreate() {
@@ -62,11 +66,39 @@ class FloatingOverlayService : LifecycleService() {
         addOverlayView()
 
         wakeWordListener = WakeWordListener(this) {
-            // Heard the wake phrase; open straight to listening so she can
-            // immediately say the real command.
-            if (!isAppHiddenHere()) CosmosController.requestOpen()
+            if (!isAppHiddenHere()) onWakePhraseHeard()
         }
         wakeWordListener?.start()
+
+        // The wake-word loop and the real command capture both need the mic,
+        // so only one runs at a time: resume listening for the wake phrase
+        // once the bubble collapses again, and pause it while listening for
+        // or acting on a command (voice or tap).
+        lifecycleScope.launch {
+            CosmosController.state.collect { state ->
+                if (state == BubbleState.COLLAPSED) {
+                    wakeWordListener?.start()
+                } else {
+                    wakeWordListener?.stop()
+                }
+            }
+        }
+    }
+
+    /** Heard "kosmoc, сюда" — show the listening animation and actually wait
+     *  (up to 15s, not the ~1-2s Android defaults to) for what she says next,
+     *  since cutting the mic early is what made this feel broken before. */
+    private fun onWakePhraseHeard() {
+        CosmosController.state.value = BubbleState.LISTENING
+        val listener = CommandListener(this).also { commandListener = it }
+        listener.listen { heard ->
+            CosmosController.state.value = BubbleState.CHAT
+            if (!heard.isNullOrBlank()) {
+                CosmosController.send(heard)
+            }
+            // If nothing was heard in 15s, she lands in an open, empty chat
+            // and can just type instead — not stuck or silently reset.
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -76,6 +108,7 @@ class FloatingOverlayService : LifecycleService() {
 
     override fun onDestroy() {
         wakeWordListener?.stop()
+        commandListener?.cancel()
         overlayView?.let { runCatching { windowManager.removeView(it) } }
         super.onDestroy()
     }
@@ -175,7 +208,7 @@ class FloatingOverlayService : LifecycleService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
             val channel = NotificationChannel(
-                CHANNEL_ID, "Космос активен", NotificationManager.IMPORTANCE_MIN
+                CHANNEL_ID, "kosmoc активен", NotificationManager.IMPORTANCE_MIN
             )
             manager.createNotificationChannel(channel)
         }
@@ -184,8 +217,8 @@ class FloatingOverlayService : LifecycleService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Космос на связи")
-            .setContentText("Скажи «Космос, сюда» или нажми на иконку")
+            .setContentTitle("kosmoc на связи")
+            .setContentText("Скажи «kosmoc, сюда» или нажми на иконку")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(openApp)
             .setOngoing(true)

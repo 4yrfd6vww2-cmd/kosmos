@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.yulia.kosmos.ui.theme.cosmosThemes
 import com.yulia.kosmos.util.Prefs
+import com.yulia.kosmos.util.RootUtils
 
 private data class InstalledApp(val label: String, val packageName: String)
 
@@ -36,6 +37,8 @@ fun SettingsScreen(
     var hiddenApps by remember { mutableStateOf(prefs.hiddenApps()) }
     var apiKey by remember { mutableStateOf(prefs.apiKey.orEmpty()) }
     var mockMode by remember { mutableStateOf(prefs.mockMode) }
+    var rootMode by remember { mutableStateOf(prefs.rootModeEnabled) }
+    val isRooted = remember { RootUtils.isDeviceRooted() }
 
     val apps = remember {
         val pm = context.packageManager
@@ -48,7 +51,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Настройки Космоса") },
+                title = { Text("Настройки kosmoc") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Назад")
@@ -86,6 +89,36 @@ fun SettingsScreen(
                     Text(
                         if (mockMode) "Тестовый режим (без реальных запросов)"
                         else "Боевой режим — используется реальный DeepSeek"
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+
+            item {
+                SectionTitle("Root-режим")
+                if (isRooted) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = rootMode, onCheckedChange = {
+                            rootMode = it
+                            prefs.rootModeEnabled = it
+                        })
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (rootMode) "Включён" else "Выключен")
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Добавляет ввод через shell (нажатия, текст, запуск приложений) " +
+                            "для случаев, где обычные Специальные возможности не срабатывают. " +
+                            "Прямой доступ к базе Telegram и хуки через LSPosed сюда пока не " +
+                            "входят — это отдельная, более сложная задача на будущее.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    )
+                } else {
+                    Text(
+                        "Рут на этом устройстве не обнаружен — доступен только обычный режим.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                     )
                 }
                 Spacer(Modifier.height(24.dp))
@@ -145,7 +178,7 @@ fun SettingsScreen(
                 SectionTitle("Скрыть иконку в приложениях")
                 Text(
                     "Где отмечено — плавающая иконка не показывается. Чат всё равно " +
-                        "доступен из самого Космоса.",
+                        "доступен из самого kosmoc.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                 )

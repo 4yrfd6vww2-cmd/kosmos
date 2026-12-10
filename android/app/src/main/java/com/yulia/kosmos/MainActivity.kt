@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.Top
             ) {
                 Spacer(Modifier.height(24.dp))
-                Text("Космос", style = MaterialTheme.typography.headlineMedium)
+                Text("kosmoc", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Голосовой и текстовый ассистент для планшета",
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
                 PermissionRow(
-                    label = "Микрофон (голос «Космос, сюда»)",
+                    label = "Микрофон (голос «kosmoc, сюда»)",
                     granted = true // best-effort display; runtime result drives the real grant
                 ) {
                     audioPermission.launch(android.Manifest.permission.RECORD_AUDIO)
@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
                     onClick = { FloatingOverlayService.start(this@MainActivity) },
                     enabled = overlayGranted,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Запустить Космос") }
+                ) { Text("Запустить kosmoc") }
 
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = onOpenChat, modifier = Modifier.fillMaxWidth()) {

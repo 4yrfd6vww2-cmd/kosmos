@@ -25,6 +25,12 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_MOCK_MODE, true)
         set(value) = sp.edit().putBoolean(KEY_MOCK_MODE, value).apply()
 
+    /** Only meaningful on a rooted device — see RootShellExecutor for exactly
+     *  what root mode does and does not cover. */
+    var rootModeEnabled: Boolean
+        get() = sp.getBoolean(KEY_ROOT_MODE, false)
+        set(value) = sp.edit().putBoolean(KEY_ROOT_MODE, value).apply()
+
     fun isAppHidden(packageName: String): Boolean =
         sp.getStringSet(KEY_HIDDEN_APPS, emptySet())?.contains(packageName) == true
 
@@ -42,6 +48,7 @@ class Prefs(context: Context) {
         private const val KEY_ICON_SIZE = "icon_size_dp"
         private const val KEY_THEME = "theme_index"
         private const val KEY_MOCK_MODE = "mock_mode"
+        private const val KEY_ROOT_MODE = "root_mode"
         private const val KEY_HIDDEN_APPS = "hidden_apps"
         const val DEFAULT_ICON_SIZE_DP = 56
     }

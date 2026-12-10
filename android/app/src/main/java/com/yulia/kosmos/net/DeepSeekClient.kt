@@ -58,7 +58,7 @@ class DeepSeekClient(private val prefs: Prefs) {
         // The real action-executor in CosmosAccessibilityService reads lines
         // starting with "> " out of the reply as steps to perform on-device.
         val systemPrompt =
-            "Ты — Космос, голосовой ассистент на планшете пользователя. Отвечай кратко. " +
+            "Ты — kosmoc, голосовой ассистент на планшете пользователя. Отвечай кратко. " +
             "Если нужно выполнить действие на устройстве (открыть приложение, напечатать " +
             "текст, нажать элемент), опиши каждый шаг отдельной строкой, начиная с \"> \"."
         return "{" +

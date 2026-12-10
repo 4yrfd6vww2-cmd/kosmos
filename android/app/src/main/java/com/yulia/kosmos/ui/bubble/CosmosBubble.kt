@@ -127,7 +127,7 @@ private fun BoxScope.ListeningContent() {
         Waveform()
         Spacer(Modifier.height(10.dp))
         Text(
-            "«Космос, сюда»",
+            "«kosmoc, сюда»",
             color = Color.White,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium
@@ -173,7 +173,7 @@ private fun BoxScope.ChatContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Космос", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("kosmoc", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             TextButton(onClick = onClose) {
                 Text("Свернуть", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
             }
