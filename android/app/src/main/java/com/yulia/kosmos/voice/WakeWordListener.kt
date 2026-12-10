@@ -26,9 +26,17 @@ class WakeWordListener(
     private var recognizer: SpeechRecognizer? = null
     private var running = false
 
+    // Set the instant the wake phrase is detected so this recognizer stops
+    // restarting itself — without this, onResults() kept calling
+    // restartSoon() right after a wake-up, so this recognizer and the
+    // command-capture one that opens next both fought over the mic and
+    // neither actually heard anything.
+    private var woken = false
+
     fun start() {
         if (running || !SpeechRecognizer.isRecognitionAvailable(context)) return
         running = true
+        woken = false
         recognizer = SpeechRecognizer.createSpeechRecognizer(context).also {
             it.setRecognitionListener(listener)
         }
@@ -57,7 +65,7 @@ class WakeWordListener(
     }
 
     private fun restartSoon() {
-        if (!running) return
+        if (!running || woken) return
         recognizer?.cancel()
         listenOnce()
     }
@@ -86,9 +94,14 @@ class WakeWordListener(
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         private fun checkForWake(bundle: Bundle?) {
+            if (woken) return
             val matches = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return
             val heard = matches.joinToString(" ") { it.lowercase(Locale.getDefault()) }
             if (WAKE_PHRASES.any { heard.contains(it) }) {
+                // Stop here, before onWake() runs: the owner creates and
+                // starts the command-capture recognizer from inside onWake,
+                // and this recognizer must already be out of the way by then.
+                woken = true
                 onWake()
             }
         }

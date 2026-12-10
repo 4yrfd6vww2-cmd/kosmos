@@ -2,7 +2,10 @@ package com.yulia.kosmos.core
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
+import android.util.Log
 import android.view.KeyEvent
 import com.yulia.kosmos.root.RootShellExecutor
 import com.yulia.kosmos.service.CosmosAccessibilityService
@@ -25,6 +28,7 @@ import java.net.URLEncoder
  */
 object ActionExecutor {
 
+    private const val TAG = "ActionExecutor"
     private const val TELEGRAM_PACKAGE = "org.telegram.messenger"
     private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
 
@@ -34,12 +38,50 @@ object ActionExecutor {
             "telegram" in line || "телеграм" in line -> handleTelegram(context, prefs, originalCommand, line)
             "google" in line || "гугл" in line -> handleGoogleSearch(context, originalCommand)
             "youtube" in line || "ютуб" in line -> handleYoutube(context, originalCommand)
+            "настрой" in line -> openSettings(context)
             "отправ" in line || "нажима" in line -> {
                 // A generic "send"/"click" step with no app named yet this
                 // line — try the send/confirm button on whatever's open.
                 clickAnyOf(listOf("Отправить", "Send", "ОК", "OK"))
             }
+            "открой" in line || "открыва" in line || "запусти" in line -> {
+                // Nothing above matched a named flow — try to resolve
+                // whatever app name is in the line against installed apps
+                // instead of silently doing nothing (which looked like
+                // kosmoc "pretending" to open something).
+                handleGenericOpen(context, prefs, line)
+            }
+            else -> Log.d(TAG, "Нет обработчика для шага: $actionLine")
         }
+    }
+
+    private fun openSettings(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    /** Best-effort fallback for any "открой/запусти X" step that isn't one of
+     *  the named flows above (Telegram/Google/YouTube/Settings): scans
+     *  installed apps for one whose visible name appears in the line. Runs
+     *  off the main thread — enumerating + labeling every installed app is
+     *  slow enough on some devices to be felt as UI lag if done inline. */
+    private fun handleGenericOpen(context: Context, prefs: Prefs, line: String) {
+        Thread {
+            runCatching {
+                val pm = context.packageManager
+                val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                val match = apps.firstOrNull { appInfo ->
+                    val label = pm.getApplicationLabel(appInfo).toString().lowercase()
+                    label.length > 2 && label in line
+                }
+                if (match != null) {
+                    openApp(context, prefs, match.packageName)
+                } else {
+                    Log.d(TAG, "Не нашёл установленное приложение для строки: $line")
+                }
+            }
+        }.start()
     }
 
     private fun handleTelegram(context: Context, prefs: Prefs, originalCommand: String, line: String) {

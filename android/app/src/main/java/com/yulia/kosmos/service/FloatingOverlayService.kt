@@ -89,6 +89,12 @@ class FloatingOverlayService : LifecycleService() {
      *  (up to 15s, not the ~1-2s Android defaults to) for what she says next,
      *  since cutting the mic early is what made this feel broken before. */
     private fun onWakePhraseHeard() {
+        // Stop it synchronously here rather than waiting for the state
+        // collector below to react — that happens a tick later, and by then
+        // the command-capture recognizer created just below was already
+        // fighting the still-running wake-word one for the mic, which is
+        // why commands often weren't heard at all.
+        wakeWordListener?.stop()
         CosmosController.state.value = BubbleState.LISTENING
         val listener = CommandListener(this).also { commandListener = it }
         listener.listen { heard ->
@@ -132,7 +138,8 @@ class FloatingOverlayService : LifecycleService() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -193,9 +200,11 @@ class FloatingOverlayService : LifecycleService() {
             val p = params ?: return@LaunchedEffect
             val wantsFocus = state == BubbleState.CHAT
             val newFlags = if (wantsFocus) {
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
             } else {
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
             }
             if (p.flags != newFlags) {
                 p.flags = newFlags

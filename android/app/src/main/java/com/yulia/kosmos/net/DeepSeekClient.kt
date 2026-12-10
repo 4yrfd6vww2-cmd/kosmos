@@ -1,5 +1,6 @@
 package com.yulia.kosmos.net
 
+import android.os.Build
 import com.yulia.kosmos.util.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -70,9 +71,22 @@ class DeepSeekClient(private val prefs: Prefs) : AiClient {
     }
 
     companion object {
-        const val SYSTEM_PROMPT =
-            "Ты — kosmoc, голосовой ассистент на планшете пользователя. Отвечай кратко. " +
-            "Если нужно выполнить действие на устройстве (открыть приложение, напечатать " +
-            "текст, нажать элемент), опиши каждый шаг отдельной строкой, начиная с \"> \"."
+        // Build.* fields are static, so this is cheap to compute per call —
+        // no Context needed. Included so kosmoc can actually answer "какое у
+        // меня устройство" in plain text instead of claiming it can't find
+        // out (it had no device info at all before this).
+        val SYSTEM_PROMPT: String
+            get() {
+                val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+                return "Ты — kosmoc, голосовой ассистент на устройстве пользователя ($device). " +
+                    "Отвечай кратко и по-русски. " +
+                    "Сейчас реально выполняются только эти шаги: открыть Telegram и отправить в нём " +
+                    "сообщение, найти запрос в Google, открыть YouTube, открыть системные настройки, " +
+                    "открыть установленное приложение по названию. Для них опиши каждый шаг отдельной " +
+                    "строкой, начиная с \"> \". Если просят что-то другое, чего нет в этом списке — " +
+                    "не описывай это как действие со строкой \"> \", а прямо скажи обычным текстом, что " +
+                    "это пока не реализовано. На вопросы, не требующие действия (про устройство, время, " +
+                    "что угодно ещё) — отвечай обычным текстом, без \"> \"."
+            }
     }
 }
