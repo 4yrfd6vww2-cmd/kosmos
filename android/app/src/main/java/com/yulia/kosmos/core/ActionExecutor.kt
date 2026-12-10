@@ -40,7 +40,7 @@ object ActionExecutor {
             // most (sending a Telegram message is more than one tap).
             "telegram" in line || "телеграм" in line -> handleTelegram(context, prefs, originalCommand, line)
             "google" in line || "гугл" in line -> handleGoogleSearch(context, originalCommand, line)
-            "youtube" in line || "ютуб" in line -> handleYoutube(context, originalCommand)
+            "youtube" in line || "ютуб" in line -> handleYoutube(context, originalCommand, line)
             "настрой" in line -> openSettings(context)
 
             // App-agnostic controls — these are what let kosmoc work inside
@@ -178,7 +178,25 @@ object ActionExecutor {
         )
     }
 
-    private fun handleYoutube(context: Context, originalCommand: String) {
+    private fun handleYoutube(context: Context, originalCommand: String, actionLine: String) {
+        // If this step actually names something to search for, go straight
+        // to YouTube's search results via URL — same approach as Google,
+        // and for the same reason: typing only works once a search field is
+        // focused, which a bare "open app" doesn't give you. The old
+        // open-then-type-then-click dance was failing exactly because of
+        // that — it typed into nothing, since tapping the home screen's
+        // magnifier to reveal the search box was never one of the steps.
+        val raw = extractTarget(actionLine, listOf("найди", "поищи", "запрос", "ищу"))
+        if (raw != null) {
+            val query = stripLeadInVerbs(raw)
+            val url = "https://www.youtube.com/results?search_query=" + URLEncoder.encode(query, "UTF-8")
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return
+        }
+        // No query in this particular step (e.g. a bare "> открой YouTube")
+        // — just open the app/site.
         val opened = CosmosAccessibilityService.instance?.openApp(YOUTUBE_PACKAGE) == true
         if (!opened) {
             context.startActivity(
