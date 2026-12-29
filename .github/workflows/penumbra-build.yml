@@ -1,0 +1,54 @@
+name: Build Penumbra IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - name: Check out Penumbra v2.0.3
+        uses: actions/checkout@v4
+        with:
+          repository: TararaDotJoshua/penumbra
+          ref: v2.0.3
+          path: penumbra
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Show Xcode and iOS SDK
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build unsigned arm64e IPA
+        working-directory: penumbra
+        run: ./build.sh
+        env:
+          SDK: iphoneos
+          ARCHS: arm64e
+          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+
+      - name: Publish IPA to this private repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(penumbra/build/Penumbra-*.ipa)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "Expected exactly one IPA, found ${#files[@]}"
+            exit 1
+          fi
+          tag="penumbra-build-${RUN_NUMBER}"
+          gh release create "$tag" "${files[0]}" \
+            --repo "$GH_REPO" \
+            --title "Penumbra unsigned IPA build #${RUN_NUMBER}" \
+            --notes "Built from the official TararaDotJoshua/penumbra v2.0.3 source tag. Unsigned arm64e IPA; requires sideloading/signing."
